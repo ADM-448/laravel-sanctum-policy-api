@@ -1,49 +1,101 @@
-# laravel-sanctum-policy-api
+# Laravel Sanctum Policy API
 
-## Caminho
+API RESTful construída com **Laravel 13** e **Laravel Sanctum**, estruturada com foco em boas práticas de arquitetura, separação de responsabilidades, autorização baseada em **Policies** e testes automatizados.
 
-Para construir esse mesmo fluxo **do zero** numa feature nova (ou na próxima entrevista), o caminho mais lógico é ir de **dentro para fora** — primeiro o banco, depois as regras e contratos, depois o HTTP (Controller/Rota), e por último o teste.
+## Funcionalidades e Arquitetura
 
-### 1. Banco de dados e Model
-Sem tabela e Model não existe nada para salvar ou retornar.
-* Cria o Model + Migration juntos: `php artisan make:model Task -m`
-* Define as colunas na migration (`title`, `is_done`) e roda `php artisan migrate`.
-* Libera os campos no `$fillable` do `app/Models/Task.php`.
+- **Autenticação via Token (`auth:sanctum`):** Proteção de rotas da API com Laravel Sanctum.
+- **Autorização com Policies:** Controle de acesso por empresa (`EmployeePolicy`) utilizando `Gate::authorize` para garantir que usuários gerenciem apenas colaboradores da própria empresa.
+- **Actions:** Encapsulamento de regras de negócio (`CreateTaskAction`, `UpdateTaskAction`, `CompleteTaskAction`).
+- **Contracts & Services:** Desacoplamento de efeitos colaterais por meio de interface (`TaskLoggerInterface` vinculada a `TaskLogService` no `AppServiceProvider`).
+- **Form Requests:** Validação dedicada de entrada (`StoreCompanyRequest`, `StoreEmployeeRequest`, `UpdateEmployeeRequest`, `StoreTaskRequest`, `UpdateTaskRequest`).
+- **API Resources:** Padronização e formatação das respostas JSON (`CompanyResource`, `EmployeeResource`, `TaskResource`) com paginação.
 
-### 2. Regras de entrada (`FormRequest`)
-Define o que a API aceita *antes* de pensar no Controller.
-* `php artisan make:request StoreTaskRequest` → regras obrigatórias (`required`, `string`, `min:3`).
-* `php artisan make:request UpdateTaskRequest` → regras opcionais (`sometimes`) para `PATCH`.
+## Requisitos
 
-### 3. Contrato e Serviço (só quando tiver efeito colateral)
-Se a ação precisar gravar log, mandar e-mail, chamar API externa etc.:
-* Cria a interface em `app/Contracts/TaskLoggerInterface.php`.
-* Cria a implementação em `app/Services/TaskLogService.php` (`implements TaskLoggerInterface`).
-* Liga os dois no `register()` do `app/Providers/AppServiceProvider.php`:
-  `$this->app->bind(TaskLoggerInterface::class, TaskLogService::class);`
+- PHP `^8.3`
+- Composer
+- Banco de dados compatível (SQLite por padrão, MySQL ou PostgreSQL)
 
-### 4. Regras de negócio (`Action`)
-Agora você cria as classes que executam cada caso de uso:
-* `app/Actions/CreateTaskAction.php` → injeta `TaskLoggerInterface` no `__construct`, cria a `Task` e chama o logger.
-* `app/Actions/UpdateTaskAction.php` → recebe `Task $task` e `array $data`, faz `$task->update($data)`.
+## Instalação e Configuração
 
-### 5. Formato de saída (`API Resource`)
-Decide o que volta no JSON (sem vazar campo interno e corrigindo tipos como `bool`).
-* `php artisan make:resource TaskResource`
-* Ajusta o `toArray()` (`id`, `title`, `'is_done' => (bool) $this->is_done`).
+1. Clone o repositório e acesse a pasta do projeto:
+   ```bash
+   git clone https://github.com/ADM-448/laravel-sanctum-policy-api.git
+   cd laravel-sanctum-policy-api
+   ```
 
-### 6. Controller e Rotas
-Só agora você liga tudo ao HTTP.
-* `php artisan make:controller TaskController`
-* Escreve os métodos finos (`index`, `show`, `store`, `update`) usando *FormRequest*, *Route Model Binding* (`Task $task`), *Action* e *TaskResource*.
-* Registra as rotas em `routes/api.php` (`GET /tasks`, `GET /tasks/{task}`, `POST /tasks`, `PATCH /tasks/{task}`).
+2. Execute o script de setup (instala dependências, cria `.env`, gera `APP_KEY` e roda as migrations):
+   ```bash
+   composer run setup
+   ```
 
-### 7. Teste automático (`Feature Test`)
-Fecha o ciclo garantindo que tudo funciona sem depender de clique manual no Postman.
-* `php artisan make:test TaskApiTest`
-* Escreve os cenários no padrão **Arrange → Act → Assert** com `use RefreshDatabase;` (caminho feliz `201`/`200`, erro de validação `422` e opcionalmente o `Fake` da interface).
-* Roda `php artisan test --filter=TaskApiTest`.
+   Ou manualmente:
+   ```bash
+   composer install
+   cp .env.example .env
+   php artisan key:generate
+   php artisan migrate
+   ```
 
----
+3. Inicie o servidor de desenvolvimento:
+   ```bash
+   php artisan serve
+   ```
 
-A ordem é fácil de decorar porque **cada passo usa apenas o que já existe nos passos anteriores** — você quase nunca precisa ficar pulando de arquivo em arquivo corrigindo import que ainda não criou.
+## Endpoints Principais
+
+### Usuário Autenticado (`auth:sanctum`)
+| Método | Rota | Descrição |
+| :--- | :--- | :--- |
+| `GET` | `/api/user` | Retorna os dados do usuário autenticado |
+
+### Empresas (`auth:sanctum`)
+| Método | Rota | Descrição |
+| :--- | :--- | :--- |
+| `GET` | `/api/companies` | Lista empresas (paginado) |
+| `POST` | `/api/companies` | Cria uma nova empresa |
+| `GET` | `/api/companies/{company}` | Exibe detalhes de uma empresa |
+| `DELETE` | `/api/companies/{company}` | Remove uma empresa |
+
+### Colaboradores (`auth:sanctum`)
+| Método | Rota | Descrição |
+| :--- | :--- | :--- |
+| `GET` | `/api/employees` | Lista colaboradores com a empresa associada |
+| `POST` | `/api/employees` | Cadastra um colaborador |
+| `GET` | `/api/employees/{employee}` | Exibe detalhes de um colaborador |
+| `PUT/PATCH` | `/api/employees/{employee}` | Atualiza um colaborador |
+| `DELETE` | `/api/employees/{employee}` | Remove um colaborador (autorizado via `EmployeePolicy`) |
+
+### Tarefas
+| Método | Rota | Descrição |
+| :--- | :--- | :--- |
+| `GET` | `/api/tasks` | Lista tarefas (paginado) |
+| `POST` | `/api/tasks` | Cria uma nova tarefa |
+| `GET` | `/api/tasks/{task}` | Exibe detalhes de uma tarefa |
+| `PATCH` | `/api/tasks/{task}` | Atualiza uma tarefa |
+| `PATCH` | `/api/tasks/{task}/complete` | Marca uma tarefa como concluída |
+| `DELETE` | `/api/tasks/{task}` | Remove uma tarefa |
+
+## Testes
+
+O projeto conta com testes de feature em `tests/Feature` (`TaskApiTest`, `EmployeeApiTest`). Para executar a suíte completa:
+
+```bash
+php artisan test
+```
+
+## Estrutura de Pastas Relevante
+
+```text
+app/
+├── Actions/          # Casos de uso (CreateTaskAction, UpdateTaskAction, CompleteTaskAction)
+├── Contracts/        # Interfaces (TaskLoggerInterface)
+├── Http/
+│   ├── Controllers/  # Controllers da API (CompanyController, EmployeeController, TaskController)
+│   ├── Requests/     # Validações (FormRequests)
+│   └── Resources/    # Transformação de respostas JSON
+├── Models/           # Models Eloquent (User, Company, Employee, Task)
+├── Policies/         # Regras de autorização (EmployeePolicy)
+└── Service/          # Implementações de serviços (TaskLogService)
+```
